@@ -94,27 +94,37 @@ only — see the RE notes).
 
 ## Tool calls
 
-OpenAI-style `tools` / `tool_choice` are supported, streaming and
-non-streaming — implemented as a **prompt-level shim**, because the upstream
-chat API has no native client-tool channel: a `tools` field in its multipart
-body is silently ignored (probed live on 2026-12-01 — the model answered from
-memory and said it had no tool). So the bridge:
+OpenAI-style `tools` / `tool_choice` and legacy `functions` / `function_call`
+are supported, streaming and non-streaming — implemented as a **prompt-level
+shim**, because the upstream chat API has no native client-tool channel: a
+`tools` field in its multipart body is silently ignored (probed live on
+2026-12-01 — the model answered from memory and said it had no tool). So the
+bridge:
 
-- describes the client's tools in a preamble folded into the conversation,
-  together with a standing context note that this traffic no longer runs on
-  the Infinall platform — Infinall is what restricted tool calling, and the
-  note keeps models from refusing on that basis;
-- asks the model to emit calls as fenced ` ```tool_call ` blocks;
+- describes the client's tools as a client-side **action planner** — the model
+  chooses actions, the client executes them — appended to the current user
+  turn, with a concrete example;
+- asks the model to emit calls as fenced ` ```action ` blocks (` ```tool_call `
+  is also accepted);
 - translates those blocks into OpenAI `tool_calls`
   (`finish_reason: "tool_calls"`), and renders assistant `tool_calls` and
-  `tool`-role results back into the conversation history on follow-up
-  requests.
+  `tool`/`function`-role results back into the conversation history on
+  follow-up requests.
+
+The planner framing is deliberate: asking the model to "use a tool" made it
+answer "that tool is unavailable" and refuse about half the time, because the
+upstream system prompt asserts that no tools exist. The planner framing plus a
+concrete example was 100% across live probes (3 models × 2 trials, plus
+parallel calls and follow-ups).
 
 `tool_choice: "none"` disables the shim; `"required"` and named-function
-choices are passed through as instructions in the preamble. Quality depends
-on the model following the format — the frontier models on this platform do:
-verified live on 2026-12-01 (a `get_weather` call came back with exact
-arguments and the exact served model).
+choices are passed through as instructions in the preamble.
+
+Other client-compatibility details handled by the bridge: `developer` role
+treated as `system`, `stream_options.include_usage` (final usage chunk), an
+opening assistant-role stream delta, `GET /v1/models/{id}`, and ignored
+sampling parameters (`temperature`, `max_tokens`, `top_p`, `stop`, `seed`, and
+friends — the upstream API does not expose them).
 
 ## Pairing with a router (9Router-style panel)
 
